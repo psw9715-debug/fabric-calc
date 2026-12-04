@@ -59,12 +59,14 @@ The core logic is a set of pure-ish functions operating on `piece = {w, h, qty, 
 
 - `getBestFit(piece, fabricWidth)` → `{w, h, perRow, rotated}` — picks the orientation (rotating if allowed) that fits more pieces per row.
 - `calcPiecePlan(piece, fabricWidth, targetQty, guide, margin)` → single-piece layout plan (`perRow, totalPieces, totalRows, sheetLen, fullSheets, remRows, remSheetLen, totalLen, w, h, rotated`).
+- **단위 주의 — 세트(set)와 장(sheet)은 다르다.** `piece.qty`가 1세트당 장수다(각티슈 앞뒤판 2장, 옆판 2장). `calcPiecePlan()`은 **세트**를 받아 안에서 `targetQty*piece.qty`로 장을 구하지만, `calcMixedLayout()`은 **장**만 센다 — `needs`/`cut`/`remaining` 전부 장이다. 그래서 세트 수를 혼합 엔진에 넘길 때는 반드시 `toSheets(pieces, sets)`(= `sets*setQty(pc)`)로 환산한다. 모드 A·B가 세트를 그대로 넘겨 1세트당 장수를 통째로 잃어버린 적이 있다(모드 B는 길이를 절반으로 과소계산, 모드 A는 세트 수를 과대계산). 모드 C의 입력칸만 원래 장 단위라 환산하지 않는다.
+- `calcMaxSetsCombined(pieces, fabricWidth, fabricLen, guide, margin)` — 구간 분리로 N세트를 뽑을 때 드는 길이는 피스별 길이의 **합**이다(같은 롤을 이어서 쓰므로). 피스마다 `calcMaxSets()`를 돌려 최솟값을 쓰면 각 피스가 롤 전체를 독차지한다고 가정하는 셈이라 과대계산된다.
 - `calcMixedLayout(pieces, fabricWidth, targetQties, margin, fabricLen)` — the multi-piece layout engine: places required pieces row by row, greedily backfilling leftover row width with other pieces, then (if `fabricLen` allows) adds bonus rows once required quantities are met. `targetQties: null` means "pack as many as possible." Returns `{rows, totalLen, cut, needs, pieces, fits}`.
 - `buildBriefing(pieces, fabricW, fabricLen, targetQties, layout)` — generates the human-readable formula breakdown shown in Mode C results.
 - `drawFabricCanvas(canvasId, fabricW, rows, margin, pieces)` — renders the layout to `<canvas>`, 1:1 scaled to fabric width, DPR-aware. No text is drawn inside pieces (avoids font-rendering breakage at small sizes) — a color legend below the canvas identifies pieces instead.
 
 Three calculation modes exist in the UI, all built on `calcMixedLayout`/`calcPiecePlan`:
-- **Mode A**: fabric width + length → max producible sets.
+- **Mode A**: fabric width + length → max producible sets. 구간 분리는 `calcMaxSetsCombined()`(길이 합), 혼합은 `calcMixedMaxSets()`. 후자의 이분 탐색은 길이뿐 아니라 **목표 장수를 실제로 다 채웠는지**(`cut[i] >= needs[i]`)도 확인해야 한다 — 원단이 모자라면 엔진이 중간에 멈추고 짧은 배치를 돌려주므로, 길이만 보면 상한값(5000)이 그대로 나온다. 둘 중 추천은 **세트가 많은 쪽**이 먼저고, 같을 때만 길이가 짧은 쪽이다.
 - **Mode B**: fabric width + target quantity → required fabric length.
 - **Mode C**: fabric width + length + per-piece targets (or "max" toggle per piece) → feasibility + per-piece achievement + formula briefing + layout diagram.
 
