@@ -124,6 +124,15 @@ canvas{display:block;width:100%;}
 .manage-row-name{flex:1;font-size:14px;font-weight:800;}
 .manage-row-sub{font-size:12px;color:var(--text3);font-weight:600;}
 .prod-fab-card{border:1.5px solid var(--border);}
+.cut-order{background:var(--surface);border:1.5px solid var(--border);border-radius:var(--radius-sm);padding:12px;margin-bottom:10px;}
+.cut-order-title{font-size:13px;font-weight:800;color:var(--text2);margin-bottom:8px;}
+.cut-order-row{display:flex;align-items:flex-start;gap:8px;padding:8px 0;border-bottom:1px solid var(--border);}
+.cut-order-row:last-of-type{border-bottom:none;}
+.cut-order-n{font-size:16px;font-weight:800;color:var(--accent);flex-shrink:0;}
+.cut-order-name{flex:1;font-size:14px;font-weight:700;color:var(--text);line-height:1.5;}
+.cut-order-extra{font-size:12px;font-weight:700;color:var(--warn);}
+.cut-order-len{font-size:12px;font-weight:800;color:var(--text2);text-align:right;flex-shrink:0;line-height:1.5;}
+.cut-order-note{font-size:12px;color:var(--text3);font-weight:600;margin-top:8px;line-height:1.5;}
 .memo-line{font-size:13px;color:var(--warn);background:var(--warn2);border-radius:8px;padding:6px 8px;margin-top:6px;font-weight:700;line-height:1.45;word-break:break-all;}
 .memo-line.memo-sub{font-size:12px;background:none;padding:2px 0 2px 8px;margin:2px 0 6px;border-left:3px solid var(--warn2);border-radius:0;}
 .memo-line.memo-company{margin:0 0 10px;}
@@ -615,7 +624,7 @@ function toggleRepoAuto(){
 // ==================== App Version ====================
 // index.html을 고칠 때마다 이 값을 올린다. "최신 버전 가져오기"가 이 문자열을
 // 서버 파일에서 다시 읽어 지금 떠 있는 화면과 비교한다.
-var APP_VERSION='2026.12.04-1';
+var APP_VERSION='2026.12.05-1';
 
 // ==================== Storage & Sync ====================
 var STORAGE_KEY='fabric_home_v4', SYNC_KEY='fabric_sync_v1', UI_KEY='fabric_ui_v1', VENDOR_KEY='fabric_vendors_v1', FABRIC_KEY='fabric_fabrics_v2', NOTE_KEY='fabric_notes_v1';
@@ -1621,6 +1630,48 @@ function calcMaxSetsCombined(pieces,fabricWidth,fabricLen,guide,margin){
   return best;
 }
 
+// ── 재단 순서 정리 ──
+// 총 길이는 줄 높이의 "합"이고 재단 장수도 셀의 "합"이라, 줄 순서를 바꿔도
+// 원단은 1cm도 더 들지 않는다. 그래서 같은 피스 줄끼리 모아준다.
+// 대량 작업에서는 앞뒤판을 쭉 자르고 옆판을 쭉 자르는 편이 훨씬 빠르고,
+// 피스를 번갈아 바꾸면 그만큼 손이 더 간다. 자투리 폭에 다른 피스가
+// 끼어 있는 줄은 그 줄의 "주 피스" 구간에 들어간다.
+function primaryPieceIdx(row){
+  var best=-1,bestW=-1;
+  (row.cells||[]).forEach(function(c){
+    var w=c.count*c.w;
+    if(w>bestW){bestW=w;best=c.pieceIdx;}
+  });
+  return best;
+}
+function orderRowsForCutting(rows){
+  var order=[],seen={};
+  rows.forEach(function(r){
+    var k=primaryPieceIdx(r);
+    if(!seen.hasOwnProperty(k)){seen[k]=1;order.push(k);}
+  });
+  var out=[];
+  order.forEach(function(k){
+    rows.forEach(function(r){if(primaryPieceIdx(r)===k)out.push(r);});
+  });
+  return out;
+}
+// 연속된 같은 주 피스 줄 = 한 재단 구간
+function cuttingBlocks(layout){
+  var blocks=[],prev=null;
+  layout.rows.forEach(function(r){
+    var k=primaryPieceIdx(r);
+    if(k!==prev){blocks.push({idx:k,rows:0,len:0,main:0,extra:{}});prev=k;}
+    var b=blocks[blocks.length-1];
+    b.rows++;b.len+=r.rowH;
+    (r.cells||[]).forEach(function(c){
+      if(c.pieceIdx===k)b.main+=c.count;
+      else b.extra[c.pieceIdx]=(b.extra[c.pieceIdx]||0)+c.count;
+    });
+  });
+  return blocks;
+}
+
 // ==================== Mixed Layout Engine ====================
 // targetQties: 피스별 목표수량 배열. null = 최대한(남는 공간에 욱여넣기)
 // fabricLen: 원단 총 길이 (null이면 무제한)
@@ -1725,6 +1776,7 @@ function calcMixedLayout(pieces,fabricWidth,targetQties,margin,fabricLen){
     }
   }
 
+  rows=orderRowsForCutting(rows);
   var totalLen=rows.reduce(function(s,r){return s+r.rowH;},0)+margin*2;
   var cut=pieces.map(function(){return 0;});
   rows.forEach(function(row){row.cells.forEach(function(cell){cut[cell.pieceIdx]+=cell.count;});});
@@ -1899,6 +1951,32 @@ function offNoticeHtml(){
     '<div class="highlight-box-val">'+esc(lastOffNames.join(', '))+' — 미사용</div></div>';
 }
 // 줄별 폭 사용 내역 (원단 폭이 몇 cm 쓰이고 몇 cm 남는지)
+// 재단 순서 안내: 피스별로 묶인 구간을 차례로 보여준다
+function cutOrderHtml(layout){
+  var blocks=cuttingBlocks(layout);
+  if(blocks.length<2)return '';
+  var nums=['①','②','③','④','⑤','⑥','⑦','⑧'];
+  var h='<div class="cut-order"><div class="cut-order-title">✂️ 재단 순서</div>';
+  blocks.forEach(function(b,i){
+    var pc=layout.pieces[b.idx];
+    h+='<div class="cut-order-row">';
+    h+='<span class="cut-order-n">'+(nums[i]||(i+1)+'.')+'</span>';
+    h+='<span class="cut-order-name">'+esc(pc?pc.name:'?')+' <b>'+b.main+'장</b>';
+    var ex=Object.keys(b.extra);
+    if(ex.length){
+      h+='<br><span class="cut-order-extra">자투리 폭에 '+ex.map(function(k){
+        var o=layout.pieces[k];
+        return esc(o?o.name:'?')+' '+b.extra[k]+'장';
+      }).join(' · ')+' 같이 나옴</span>';
+    }
+    h+='</span>';
+    h+='<span class="cut-order-len">'+b.rows+'줄<br>'+Math.round(b.len)+'cm</span>';
+    h+='</div>';
+  });
+  h+='<div class="cut-order-note">피스를 번갈아 바꾸지 않도록 같은 피스끼리 묶었어요. 순서를 바꿔도 총 길이는 같아요.</div>';
+  h+='</div>';
+  return h;
+}
 function rowWidthTableHtml(rows,pieces,fabricW){
   if(!rows.length)return '';
   var h='<div class="row-table">';
@@ -2249,6 +2327,7 @@ function renderMixedCard(layout,fabricW,isBetter,title){
   html+='총 길이: <strong>'+Math.round(layout.totalLen)+'cm</strong>';
   html+=' · 폭 사용률 <strong>'+widthUsage(layout.rows,fabricW)+'%</strong>';
   html+='</div>';
+  html+=cutOrderHtml(layout);
   html+=rowWidthTableHtml(layout.rows,layout.pieces,fabricW);
   html+='<div class="canvas-wrap"><div class="canvas-label">혼합 배치도 — '+fabricW+'cm 폭 기준</div>';
   html+='<canvas id="canvas-mixed"></canvas>';
