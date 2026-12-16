@@ -67,7 +67,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Noto Sa
 .tab-group{display:flex;background:var(--surface2);border-radius:var(--radius-sm);padding:4px;margin-bottom:14px;gap:4px;}
 .tab-btn{flex:1;padding:10px 4px;text-align:center;border-radius:10px;font-size:13px;font-weight:700;cursor:pointer;color:var(--text2);transition:all 0.2s;border:none;background:transparent;touch-action:manipulation;min-height:44px;}
 .tab-btn.active{background:var(--surface);color:var(--accent);box-shadow:var(--shadow);}
-.guide-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:8px;}
+.guide-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-bottom:8px;}
 .margin-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;}
 .guide-btn{padding:12px 4px;border:2px solid var(--border);border-radius:var(--radius-sm);font-size:15px;font-weight:800;background:var(--surface);color:var(--text2);cursor:pointer;text-align:center;transition:all 0.15s;touch-action:manipulation;min-height:50px;}
 .guide-btn.active{border-color:var(--accent);background:var(--accent2);color:var(--accent);}
@@ -419,6 +419,7 @@ canvas{display:block;width:100%;}
           <button class="guide-btn" id="guide-2" onclick="setGuide(2)">2줄</button>
           <button class="guide-btn" id="guide-3" onclick="setGuide(3)">3줄</button>
           <button class="guide-btn" id="guide-4" onclick="setGuide(4)">4줄</button>
+          <button class="guide-btn" id="guide-5" onclick="setGuide(5)">5줄</button>
         </div>
         <div class="info-text">재단 바닥에 세팅된 커팅 가이드 줄 수</div>
       </div>
@@ -624,7 +625,7 @@ function toggleRepoAuto(){
 // ==================== App Version ====================
 // index.html을 고칠 때마다 이 값을 올린다. "최신 버전 가져오기"가 이 문자열을
 // 서버 파일에서 다시 읽어 지금 떠 있는 화면과 비교한다.
-var APP_VERSION='2026.12.05-1';
+var APP_VERSION='2026.12.16-1';
 
 // ==================== Storage & Sync ====================
 var STORAGE_KEY='fabric_home_v4', SYNC_KEY='fabric_sync_v1', UI_KEY='fabric_ui_v1', VENDOR_KEY='fabric_vendors_v1', FABRIC_KEY='fabric_fabrics_v2', NOTE_KEY='fabric_notes_v1';
@@ -1584,7 +1585,7 @@ function setUnit(u){
   updateYardInfo();
 }
 function updateYardInfo(){var v=parseFloat(document.getElementById('fabric-length').value);document.getElementById('yard-info').textContent=(lengthUnit==='yard'&&v)?'= '+(v*91.44).toFixed(0)+'cm':'';}
-function setGuide(n){guideLines=n;[1,2,3,4].forEach(function(i){document.getElementById('guide-'+i).classList.toggle('active',i===n);});}
+function setGuide(n){guideLines=n;[1,2,3,4,5].forEach(function(i){document.getElementById('guide-'+i).classList.toggle('active',i===n);});}
 function setMargin(n){marginCm=n;[0,1,2,3,5].forEach(function(i){document.getElementById('margin-'+i).classList.toggle('active',i===n);});}
 document.addEventListener('input',function(e){
   if(e.target.id==='fabric-length')updateYardInfo();
@@ -2290,25 +2291,17 @@ function renderPlanCard(piece,plan,idx,fabricW){
 
 // 단일 피스 줄의 남는 폭 = 원단폭 - (줄당 개수 × 피스폭)
 function planLeftover(plan){return Math.max(0,plan.fabricW-plan.perRow*plan.w);}
+// 배치도는 원단에 실제로 놓이는 "줄"을 그대로 그린다.
+// 가이드 줄 수는 길이를 연단 장수로 묶는 단위일 뿐 배치 자체를 바꾸지 않으므로,
+// 가이드가 몇이든 그려야 할 줄 수는 plan.totalRows로 같다.
+// (예전엔 연단 장수(fullSheets)만큼만 그려서 가이드 5줄이면 14줄을 3줄로 그렸다)
 function buildSingleRows(plan,guide){
-  var rows=[];
-  var fullRows=plan.fullSheets*guide;
-  // 전체 줄을 guide 단위로 묶어서 표현
-  for(var s=0;s<Math.min(plan.fullSheets,2);s++){
-    var cells=[];
-    for(var r=0;r<guide;r++){
-      cells.push({pieceIdx:0,count:plan.perRow,w:plan.w,h:plan.h});
-    }
-    rows.push({cells:[{pieceIdx:0,count:plan.perRow,w:plan.w,h:plan.h}],rowH:plan.h,leftover:planLeftover(plan)});
-  }
-  if(plan.fullSheets>2){
-    // 중간 생략 표시용 더미 행
-    for(var s=2;s<plan.fullSheets;s++){
-      rows.push({cells:[{pieceIdx:0,count:plan.perRow,w:plan.w,h:plan.h}],rowH:plan.h,leftover:planLeftover(plan)});
-    }
-  }
-  if(plan.remRows>0){
-    rows.push({cells:[{pieceIdx:0,count:plan.perRow,w:plan.w,h:plan.h}],rowH:plan.h,leftover:planLeftover(plan),isRem:true,remCount:plan.remRows});
+  var rows=[],left=plan.totalPieces;
+  for(var r=0;r<plan.totalRows;r++){
+    var n=Math.min(plan.perRow,left);
+    left-=n;
+    rows.push({cells:[{pieceIdx:0,count:n,w:plan.w,h:plan.h}],rowH:plan.h,
+      leftover:Math.max(0,plan.fabricW-n*plan.w)});
   }
   return rows;
 }
